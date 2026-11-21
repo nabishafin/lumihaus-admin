@@ -4,13 +4,28 @@ import { useAdminUI } from "../../context/AdminUIContext";
 import { useUpdatePreOrderStatusMutation } from "../../redux/api/preOrderApi";
 import toast from "react-hot-toast";
 import { CARD, PRIMARY_BUTTON, MUTED } from "./ui";
+import { useGetSettingsQuery } from "../../redux/api/cmsApi";
+import { calculatePrice, pricingDefaults } from "../../utils/pricing";
 
 export default function FreightCalculator({ selectedRequest, onClearSelected }) {
   const [weight, setWeight] = useState(500);
   const [euro, setEuro] = useState(12.95);
-  const [rate, setRate] = useState(132);
-  const [cargo, setCargo] = useState(1.35);
-  const [margin, setMargin] = useState(25);
+  // Starts from Settings → Pricing (same formula as the catalog and the storefront calculator);
+  // rate, cargo and margin can still be adjusted for a single quote.
+  const { data: settingsData } = useGetSettingsQuery();
+  const live = settingsData?.data || settingsData;
+  const storePricing = { ...pricingDefaults, ...(live?.pricing || {}) };
+  const [rate, setRate] = useState(135);
+  const [cargo, setCargo] = useState(pricingDefaults.cargoPerKg);
+  const [margin, setMargin] = useState(pricingDefaults.marginPercent);
+  const [loadedDefaults, setLoadedDefaults] = useState(false);
+  useEffect(() => {
+    if (loadedDefaults || !live || typeof live !== "object") return;
+    if (Number(live.euroExchangeRate) > 0) setRate(Number(live.euroExchangeRate));
+    setCargo(Number(storePricing.cargoPerKg));
+    setMargin(Number(storePricing.marginPercent));
+    setLoadedDefaults(true);
+  }, [live, loadedDefaults, storePricing.cargoPerKg, storePricing.marginPercent]);
   const [copied, setCopied] = useState(false);
 
   const { notify } = useAdminUI();
@@ -33,10 +48,12 @@ export default function FreightCalculator({ selectedRequest, onClearSelected }) 
     }
   }, [selectedRequest]);
 
-  const quote = useMemo(
-    () => Math.ceil(((euro * rate) + (weight * cargo)) * (1 + margin / 100) / 10) * 10,
-    [weight, euro, rate, cargo, margin]
+  const breakdown = useMemo(
+    () => calculatePrice({ euro, grams: weight, rate, pricing: { ...storePricing, cargoPerKg: cargo, marginPercent: margin } }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [weight, euro, rate, cargo, margin, live]
   );
+  const quote = breakdown?.price ?? 0;
 
   const formatCustomerPhone = (phone) => {
     if (!phone) return "";
@@ -188,10 +205,11 @@ Warm regards,
           />
         </label>
         <label>
-          Air cargo / gram
+          Air cargo (৳ per kg)
           <input
             type="number"
-            step=".05"
+            min="0"
+            step="10"
             value={cargo}
             onChange={(e) => setCargo(+e.target.value)}
           />
@@ -210,7 +228,11 @@ Warm regards,
       <div className="quote-result">
         <span>Suggested client quote</span>
         <strong>৳{quote.toLocaleString()}</strong>
-        <small>Includes product (€{euro}), freight & {margin}% margin</small>
+        <small>
+          {breakdown
+            ? `Cost ৳${breakdown.landedCost.toLocaleString()} (product, cargo${storePricing.customsPercent ? `, ${storePricing.customsPercent}% customs` : ""}${storePricing.otherCostPerItem ? `, ৳${storePricing.otherCostPerItem} other` : ""}) + ${margin}% margin`
+            : "Enter the weight and euro price"}
+        </small>
       </div>
 
       <div className="flex flex-col gap-2">

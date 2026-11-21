@@ -3,6 +3,8 @@ import { ImagePlus, X } from "lucide-react";
 import ImageUploadZone from "./ImageUploadZone";
 import { useAdminUI } from "../../context/AdminUIContext";
 import { useGetCategoriesQuery, useGetBrandsQuery } from "../../redux/api/catalogApi";
+import { useGetSettingsQuery } from "../../redux/api/cmsApi";
+import { calculatePrice, parseGrams } from "../../utils/pricing";
 
 export default function AddProductForm({ product, onClose, onSave }) {
   const { categories: contextCategories, brands: contextBrands } = useAdminUI();
@@ -69,6 +71,10 @@ export default function AddProductForm({ product, onClose, onSave }) {
   const [weightVolume, setWeightVolume] = useState(
     product?.size || product?.weight || product?.weightVolume || ""
   );
+  // Shipping weight input for the price formula; blank means "read it from the size".
+  const [weightGrams, setWeightGrams] = useState(product?.weightGrams ?? "");
+  const [priceNote, setPriceNote] = useState(null);
+  const { data: settingsData } = useGetSettingsQuery();
   const [euroCost, setEuroCost] = useState(
     product?.euroCost ?? (product?.euro ? product.euro.replace("€", "") : "")
   );
@@ -156,6 +162,7 @@ export default function AddProductForm({ product, onClose, onSave }) {
       inStock: Number(stock) > 0,
       size: weightVolume,
       weightVolume,
+      weightGrams: weightGrams === "" || weightGrams === null || isNaN(Number(weightGrams)) ? null : Number(weightGrams),
       // Optional fields are omitted when blank instead of inventing a value.
       euroCost: euroCost !== "" && euroCost !== null && !isNaN(Number(euroCost)) ? Number(euroCost) : undefined,
       expiryBatchCode,
@@ -383,6 +390,46 @@ export default function AddProductForm({ product, onClose, onSave }) {
                 placeholder="e.g. 4.95"
               />
             </label>
+
+            <label>
+              Weight for shipping (g)
+              <input
+                type="number"
+                min="0"
+                step="1"
+                value={weightGrams}
+                onChange={(e) => setWeightGrams(e.target.value)}
+                placeholder={parseGrams(weightVolume) ? `From size: ${parseGrams(weightVolume)} g` : "e.g. 250"}
+              />
+              <small style={{ fontSize: "12px", color: "#6b7280", marginTop: "4px", display: "block" }}>
+                Leave empty to use the size above.
+              </small>
+            </label>
+
+            {/* Price from the store formula (Settings → Pricing) */}
+            <div className="full" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "12px", padding: "12px 14px", borderRadius: "12px", background: "#F3EDE2" }}>
+              <button
+                type="button"
+                className="button secondary cursor-pointer"
+                onClick={() => {
+                  const live = settingsData?.data || settingsData || {};
+                  const grams = Number(weightGrams) > 0 ? Number(weightGrams) : parseGrams(weightVolume);
+                  const result = calculatePrice({ euro: euroCost, grams, rate: live.euroExchangeRate, pricing: live.pricing });
+                  if (!result) {
+                    setPriceNote({ error: true, text: !(Number(euroCost) > 0) ? "Enter the euro price first." : !grams ? "Enter a size (ml / g) or a shipping weight first." : "Pricing settings have not loaded yet." });
+                    return;
+                  }
+                  setRegularPrice(String(result.price));
+                  setCostPrice(String(result.landedCost));
+                  setPriceNote({ error: false, text: `Cost ৳${result.landedCost.toLocaleString("en-BD")} + profit ৳${result.profit.toLocaleString("en-BD")} = ৳${result.price.toLocaleString("en-BD")}. Regular price and cost per unit filled in.` });
+                }}
+              >
+                Calculate price
+              </button>
+              <span style={{ fontSize: "12px", color: priceNote?.error ? "#b45309" : "#2E4235", fontWeight: 600 }}>
+                {priceNote?.text || "Fills the regular price and cost per unit from the euro price, weight and Settings → Pricing."}
+              </span>
+            </div>
 
             <label>
               Expiry batch code (Germany)

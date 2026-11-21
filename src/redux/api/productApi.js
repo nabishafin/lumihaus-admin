@@ -59,6 +59,15 @@ export const productApi = baseApi.injectEndpoints({
       }),
       invalidatesTags: (result, error, { id }) => ["Product", "Dashboard", { type: "Product", id }],
     }),
+    // Preview (apply: false) or apply catalog prices from Settings → Pricing.
+    repriceProducts: builder.mutation({
+      query: ({ apply = false, ids } = {}) => ({
+        url: "/admin/products/reprice",
+        method: "POST",
+        body: { apply, ...(ids ? { ids } : {}) },
+      }),
+      invalidatesTags: (result, error, { apply } = {}) => (apply ? ["Product", "Dashboard"] : []),
+    }),
     deleteProduct: builder.mutation({
       query: (id) => ({
         url: `/admin/products/${id}`,
@@ -75,4 +84,5 @@ export const {
   useCreateProductMutation,
   useUpdateProductMutation,
   useDeleteProductMutation,
+  useRepriceProductsMutation,
 } = productApi;
